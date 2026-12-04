@@ -26,7 +26,7 @@ This skill is user-invocable. Users can say:
 
 Language codes are ISO 639-3 (`eng`, `swh`, `fra`).
 
-`/api/v2` (text collections) still works, now on the same job system, but it is the legacy shape: use v3 for new work.
+`/api/v2` (text collections) still works, now on the same job system, but it is the legacy shape: use v3 for new work. If you do poll v2 TTS (`GET /api/v2/.../tts_results`), its `tts_status` has `total`, `running`, `complete`, `failed`, `not_started` and `pending`. A run is finished when `running + pending + not_started == 0`, not when `complete == total`, because failed lines never complete.
 
 ## Credentials
 
