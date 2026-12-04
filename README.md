@@ -15,7 +15,7 @@ AI coding skills and agents developed by and for [Claude Code](https://claude.ai
 | md-to-sil-docx | `/md-to-sil-docx` | Convert Markdown into a SIL-branded .docx (title block, headings, lists, tables) |
 | loki-logs | `/loki-logs` | Query the multilingualai Grafana Loki logs for any project/environment (errors, traces, recent activity) |
 | aero-api | `/aero-api` | Call the SIL AERO API for AI audio processing (ASR, forced alignment, voice conversion, noise removal, audio infilling, diarization) |
-| alpha2-api | `/alpha2-api` | Machine-translate text and generate TTS audio via the Alpha2 (multilingualai) Text Collection API |
+| alpha2-api | `/alpha2-api` | Machine-translate text, generate TTS audio and draft Bible books via the Alpha2 (multilingualai) v3 API |
 | clearml-jobs | `/clearml-jobs` | Submit training jobs to the SIL ClearML server (queues, launcher/worker split, monitoring) |
 | decision-models | `/decision-models` | Fast, cheap System One decision models (Jev etc.) via OpenRouter: yes/no, choice and score judgments, question design, usage patterns |
 | demo-video | `/demo-video` | Make a 2–3 minute narrated product demo: Playwright/CDP screen recordings, generated photos, a JSON edit list cut with ffmpeg, Kokoro draft and ElevenLabs final voice, FrameJam review rounds |
@@ -94,7 +94,7 @@ Invoke skills by typing `/skillname` in Claude Code:
 - `/md-to-sil-docx` - Convert a Markdown file into a SIL-branded .docx
 - `/loki-logs` - Query the multilingualai Grafana Loki logs for a project/environment
 - `/aero-api` - Call the SIL AERO API for AI audio processing (ASR, alignment, voice conversion, noise removal, infilling, diarization)
-- `/alpha2-api` - Machine-translate text and generate TTS audio via the Alpha2 Text Collection API
+- `/alpha2-api` - Machine-translate text, generate TTS audio and draft Bible books via the Alpha2 v3 API
 - `/clearml-jobs` - Submit and monitor training jobs on the SIL ClearML server
 - `/decision-models` - Use fast, cheap decision models (Jev etc.) for yes/no, choice and score judgments
 
