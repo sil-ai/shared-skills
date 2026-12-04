@@ -1,152 +1,199 @@
 ---
 name: alpha2-api
-description: Call the Alpha2 (multilingualai.com) Text Collection API to machine-translate text and generate text-to-speech audio for low-resource languages. Use when you need to translate a batch of lines between languages, synthesize speech from text, discover available translation/TTS models and speakers, or drive any Alpha2 v2 endpoint. Covers auth, the create-collection → run → poll pattern, and result shapes.
+description: Call the Alpha2 (alpha2.multilingualai.com) v3 API to machine-translate text and generate text-to-speech audio for low-resource languages, and to draft Bible books in the /bible area. Use when you need to translate a batch of lines between languages, synthesize speech from text, list the languages, engines and voices a user can use, manage a saved glossary, or drive any Alpha2 /api/v3 endpoint. Covers auth, submit → poll (or SSE), result shapes, errors and limits.
 ---
 
-# Alpha2 API
+# Alpha2 API (v3)
 
-The Alpha2 API (a.k.a. the "Text Collection API") powers translation and text-to-speech for the multilingualai / Acts2 platform. Both features share the same core object — a **text collection** (a named list of source lines in one language) — and both follow the same async pattern: create a collection, kick off a job, then poll for results.
+Alpha2 translates and speaks text in low-resource languages. In v3 everything runs as a **job**: you submit lines, get a job back at once, and poll it (or stream its events) until it finishes. TTS runs speak a job's lines, either new text or a finished translation's output.
 
 ## Invocation
 
 This skill is user-invocable. Users can say:
-- `/alpha2-api` — show usage help
-- `/alpha2-api translate <src_iso> <trg_iso> <text>` — translate text and poll to completion
-- `/alpha2-api tts <language_iso> <text>` — synthesize speech and return audio URLs
-- `/alpha2-api models <src_iso> <trg_iso>` — list translation models for a language pair
-- `/alpha2-api tts-models <language_iso>` — list TTS models + speakers for a language
+- `/alpha2-api`: show usage help
+- `/alpha2-api translate <src_iso> <trg_iso> <text>`: translate text and poll to completion
+- `/alpha2-api tts <language_iso> <text>`: synthesize speech and return audio URLs
+- `/alpha2-api engines <src_iso> <trg_iso>`: list the engines you can use for a language pair
+- `/alpha2-api voices <language_iso>`: list TTS voices and speakers for a language
 
-## API Details
+## API details
 
-- **Base URL**: `https://alpha2.multilingualai.com/api`
-- **Docs (Swagger UI)**: https://alpha2.multilingualai.com/api/docs
-- **OpenAPI spec**: https://alpha2.multilingualai.com/api/openapi.json
-- **Current version**: all endpoints below are under the `/v2` prefix. A legacy `/v1` (and unprefixed) API also exists — prefer `/v2`.
+- **Base URL**: `https://alpha2.multilingualai.com/api/v3` (production)
+- **Swagger UI**: https://alpha2.multilingualai.com/api/docs
+- **OpenAPI spec**: https://alpha2.multilingualai.com/api/openapi.json (authoritative for every parameter and schema)
 
-**Gotcha**: FastAPI is mounted under Django at `/api`, so every path is `/api/v2/...` (e.g. `https://alpha2.multilingualai.com/api/v2/text_collections`). Hitting `/v2/...` without the `/api` prefix returns Django 404s.
+**Gotcha**: FastAPI is mounted under Django at `/api`, so every path is `/api/v3/...`. Without the `/api` prefix you get Django 404s.
 
-There is also a production host, `acts2.multilingualai.com`, with the same API shape. This skill targets **alpha2** (the staging/dev droplet). Swap the host if you mean production.
+Language codes are ISO 639-3 (`eng`, `swh`, `fra`).
+
+`/api/v2` (text collections) still works, now on the same job system, but it is the legacy shape: use v3 for new work.
 
 ## Credentials
 
-Auth is a single **API key sent in the `api_key` request header** (NOT `Authorization: Bearer`). Generate a key from your account settings in the web app; each key is tied to a user, and all usage is billed to that user.
+Send your API key in either header:
 
-Set it before invoking the skill:
+```bash
+-H "api_key: ${ALPHA2_API_KEY}"
+# or
+-H "Authorization: Bearer ${ALPHA2_API_KEY}"
+```
+
+Get or regenerate the key in the web app while signed in (the endpoints behind that page, `/api/v3/api-key`, accept only a signed-in session, not a key). Usage is billed to the key's owner. Ask the user for their key if `ALPHA2_API_KEY` isn't set, and never commit it.
 
 ```bash
 export ALPHA2_API_KEY="your_api_key_here"
+A2=https://alpha2.multilingualai.com/api/v3
+
+# Sanity check: 401 without a valid key, 200 with one
+curl -s -o /dev/null -w "%{http_code}\n" "$A2/credit" -H "api_key: ${ALPHA2_API_KEY}"
 ```
 
-Ask the user for their key if it isn't already set. Never commit keys.
+## Endpoints
 
-```bash
-# Sanity check: 401 with no key, 200 with a valid key
-curl -s -o /dev/null -w "%{http_code}\n" \
-  "https://alpha2.multilingualai.com/api/v2/text_collections" \
-  -H "api_key: ${ALPHA2_API_KEY}"
-```
+Paths are relative to `$A2`.
 
-## Key Endpoints
-
-All endpoints require the `api_key: $ALPHA2_API_KEY` header. `iso` means a language ISO code (e.g. `en`, `swh`).
-
-| Endpoint | Description |
+| Endpoint | What it does |
 |---|---|
-| `GET  /api/v2/text_collections` | List your text collections |
-| `POST /api/v2/text_collections` | Create a collection (body: `name`, `language`, and `text` or `texts`) |
-| `GET  /api/v2/text_collections/{id}/texts` | List texts in a collection; `?include_translations=true` for nested translations |
-| `POST /api/v2/text_collections/{id}/translate` | Translate a collection (query: `target_language`, optional `model_id`) → returns a NEW target collection |
-| `DELETE /api/v2/text_collection/{id}` | Soft-delete a collection |
-| `GET  /api/v2/translation_models` | List translation models; filter with `?src=<iso>&trg=<iso>` |
-| `GET  /api/v2/tts_languages` | Languages that have an active TTS model |
-| `GET  /api/v2/tts_models` | List TTS models; `?language=<iso>` also returns that language's speakers |
-| `GET  /api/v2/tts_speakers` | List speaker profiles; requires `?model_id=` or `?language=` |
-| `POST /api/v2/text_collections/{id}/tts` | Run TTS on a collection (query: optional `model_id`, `speaker_id`) → returns a TTS collection |
-| `GET  /api/v2/tts_collections/{tts_id}/tts_results` | Poll TTS results by TTS collection id (paginated) |
-| `GET  /api/v2/text_collections/{id}/tts_results` | Poll TTS results by source collection (query: `model_id`, optional `speaker_id`) |
+| `GET  /languages` | Languages you can translate between: each has `iso`, `name`, `rtl`, `groups`, `from_groups`, `to_groups`; plus listed `pairs` |
+| `GET  /engines?source=<iso>&target=<iso>` | Engines for the pair, default first: `slug`, `name`, `rate_per_word`, `supports_glossary`, `default`, `remembered` |
+| `POST /translations` | Submit a translation job (201) |
+| `GET  /translations/{id}` | The job with its `lines` and `progress` |
+| `GET  /translations/{id}/events` | Server-sent events as lines land |
+| `GET  /translations?limit=&offset=&kind=&q=` | Your jobs, newest first (`results`, `next_offset`) |
+| `DELETE /translations/{id}` | Hide a job from the list; `POST /translations/{id}/restore` undoes it |
+| `POST /translations/{id}/purge` | Delete a finished job's text for good (billing record kept) |
+| `GET  /credit` | What's left this month (`mode`: `credit`, `cap` or `exempt`) |
+| `GET  /rates` | Price list: engine rates per word, voice rates per minute, volume discount, monthly credits |
+| `GET/POST /glossary`, `DELETE /glossary/{entry_id}`, `POST /glossary/import`, `GET /glossary/export` | Your saved glossary for a pair |
+| `GET  /tts/languages` | Languages with an active voice |
+| `GET  /tts/voices?language=<iso>` | Voices (`model_id`, `name`, `rate_per_minute`, `speakers[]`) |
+| `POST /tts` | Start a TTS run (201) |
+| `GET  /tts/{run_id}?offset=&limit=` | The run with its `audios` (paged, up to 500) |
+| `GET  /tts/{run_id}/download` | Every finished line's WAV in one zip |
+| `GET  /tts` | Your runs, newest first |
 
-**Status values** (for both `translation_status` on texts and `status` on audios): `pending`, `running`, `complete`, `failed`, `retry`. A collection also exposes running counts (`total`/`running`/`complete`/`pending`/`failed`).
+Not for API keys: documents (`/documents/...`), retrying failed lines (`/translations/{id}/retry`) and `/warm` answer 403 to a key; they belong to the web pages. To retry failed lines with a key, submit them as a new translation.
 
-## Instructions
+## Translate
 
-Both flows start by creating a source collection.
-
-### Create a text collection
-
-`text` is split on newlines into one text per line; alternatively pass `texts` as an explicit JSON array. Exactly one of the two.
+1. (Optional) Pick an engine. Leave `engine` out and Alpha2 picks the default for the pair:
 
 ```bash
-COLLECTION=$(curl -s -X POST "https://alpha2.multilingualai.com/api/v2/text_collections" \
+curl -s "$A2/engines?source=eng&target=swh" -H "api_key: ${ALPHA2_API_KEY}"
+```
+
+2. Submit. Send exactly one of `text` (split on newlines; blank lines at the ends are dropped) or `lines` (a JSON array). Optional: `engine` (a slug), `glossary` (`{"source term": "target term"}`, for engines with `supports_glossary`), `use_saved_glossary` (default `true`).
+
+```bash
+JOB_ID=$(curl -s -X POST "$A2/translations" \
   -H "api_key: ${ALPHA2_API_KEY}" -H "Content-Type: application/json" \
-  -d '{"name": "demo", "language": "en", "texts": ["Hello, world.", "How are you?"]}')
-COLLECTION_ID=$(echo "$COLLECTION" | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
+  -d '{"source_language": "eng", "target_language": "swh", "lines": ["Hello, world.", "How are you?"]}' \
+  | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
 ```
 
-### Translation flow
-
-1. (Optional) Find a model id — otherwise the best model for the language pair is auto-selected:
+3. Poll the job every 3-5 s until `final` is true (job `status` `done` or `failed`):
 
 ```bash
-curl -s "https://alpha2.multilingualai.com/api/v2/translation_models?src=en&trg=swh" \
-  -H "api_key: ${ALPHA2_API_KEY}"
+curl -s "$A2/translations/${JOB_ID}" -H "api_key: ${ALPHA2_API_KEY}"
 ```
 
-2. Kick off the translation. This creates and returns a **new target collection** (its texts start out `pending`). Optional JSON body: `glossary` (`{"source_word": "target_word"}`, only for models where `supports_glossary` is true) and `prefix_overrides` (SFM collections only).
+The job looks like this (abridged):
+
+```json
+{
+  "id": 123, "kind": "api", "status": "running",
+  "source_language": "eng", "target_language": "swh",
+  "engine": {"slug": "...", "name": "..."},
+  "source_words": 5, "billed_words": 5, "rate_per_word": 0.001, "cost": 0.005, "final": false,
+  "progress": {"pending": 1, "done": 1, "failed": 0, "total": 2},
+  "glossary": null, "error": "",
+  "lines": [
+    {"line_no": 1, "source": "Hello, world.", "output": "Habari, dunia.", "status": "done", "error": ""},
+    {"line_no": 2, "source": "How are you?", "output": null, "status": "pending", "error": ""}
+  ]
+}
+```
+
+Job `status`: `queued`, `running`, `done`, `failed`. Line `status`: `pending`, `done`, `failed`. Money fields are estimates while the job runs and final once `final` is true. Identical lines are translated and billed once.
+
+**Streaming instead of polling**: `GET /translations/{id}/events` is `text/event-stream`. It sends `lines` events (the first is a snapshot of every line landed so far), `: ping` comments every 15 s, then one `job` event with the finished summary, and closes. Reconnect to resume: the snapshot covers what you missed.
 
 ```bash
-TARGET=$(curl -s -X POST \
-  "https://alpha2.multilingualai.com/api/v2/text_collections/${COLLECTION_ID}/translate?target_language=swh" \
-  -H "api_key: ${ALPHA2_API_KEY}")
-TARGET_ID=$(echo "$TARGET" | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
+curl -sN "$A2/translations/${JOB_ID}/events" -H "api_key: ${ALPHA2_API_KEY}"
 ```
 
-3. Poll for results. Translation runs on a background Celery worker, so results are not immediate. Query the **source** collection's texts with `include_translations=true` (filter by `target_language` to isolate this run); each source text carries a nested `translations` list with `text` and `translation_status`:
+## Text to speech
+
+1. Find a voice (optional; leave `model_id` out for the language's default):
 
 ```bash
-curl -s "https://alpha2.multilingualai.com/api/v2/text_collections/${COLLECTION_ID}/texts?include_translations=true&target_language=swh" \
-  -H "api_key: ${ALPHA2_API_KEY}"
+curl -s "$A2/tts/voices?language=swh" -H "api_key: ${ALPHA2_API_KEY}"
 ```
 
-Poll every few seconds until every nested translation's `translation_status` is `complete` (or `failed`). Small batches finish in seconds; large ones (thousands of lines) take minutes.
-
-### Text-to-speech flow
-
-1. Discover what's available for the language (models bundle their speakers when `?language=` is passed):
+2. Start a run. Send either `text` + `language`, or `job_id` (a finished translation of yours: it speaks the output). Optional `model_id` and `speaker_id` (from `speakers[].id`).
 
 ```bash
-curl -s "https://alpha2.multilingualai.com/api/v2/tts_models?language=swh" \
-  -H "api_key: ${ALPHA2_API_KEY}"
-# or list speakers directly:
-curl -s "https://alpha2.multilingualai.com/api/v2/tts_speakers?language=swh" \
-  -H "api_key: ${ALPHA2_API_KEY}"
+RUN_ID=$(curl -s -X POST "$A2/tts" \
+  -H "api_key: ${ALPHA2_API_KEY}" -H "Content-Type: application/json" \
+  -d '{"language": "swh", "text": "Habari, dunia.\nHabari yako?"}' \
+  | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
 ```
 
-2. Run TTS on a collection. `model_id` defaults to the best model for the language; `speaker_id` (a `SpeakerProfile` id from the calls above) is optional. Returns a **TTS collection** with an `id`:
+3. Poll until `status` is `done` (or `failed`, meaning every line failed):
 
 ```bash
-TTS=$(curl -s -X POST \
-  "https://alpha2.multilingualai.com/api/v2/text_collections/${COLLECTION_ID}/tts?model_id=12&speaker_id=3" \
-  -H "api_key: ${ALPHA2_API_KEY}")
-TTS_ID=$(echo "$TTS" | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
+curl -s "$A2/tts/${RUN_ID}" -H "api_key: ${ALPHA2_API_KEY}"
 ```
 
-3. Poll for audio. Results are paginated under `audios.results[]`, each with `source_text`, `status`, and `audio_url` (an S3 URL, populated once `status` is `complete`):
+The run has `status` (`running`, `done`, `failed`), `progress` (`total`, `complete`, `failed`, `pending`), `failure` (null, or `no_voice`, `script` or `service` when lines failed) and `audios[]`: `line_no`, `text`, `status`, `audio_url` (a pre-signed S3 URL valid for about an hour, set once the line is complete) and `duration`. Page with `offset`/`limit` and follow `next_offset`. Download each `audio_url` promptly, or fetch everything at once:
 
 ```bash
-curl -s "https://alpha2.multilingualai.com/api/v2/tts_collections/${TTS_ID}/tts_results?page=1&page_size=100" \
-  -H "api_key: ${ALPHA2_API_KEY}"
+curl -s -o "speech-${RUN_ID}.zip" "$A2/tts/${RUN_ID}/download" -H "api_key: ${ALPHA2_API_KEY}"
 ```
 
-Poll until each audio's `status` is `complete`. Download `audio_url` directly with `curl -o` (the S3 URLs are pre-signed and time-limited — fetch promptly).
+## Saved glossary
 
-### Saving data
+Terms saved for a pair apply to every job on that pair whose engine takes a glossary (unless the job sends `use_saved_glossary: false`).
 
-Save fetched JSON / audio to `/tmp/` or another scratch location by default, not into project repos, unless the user explicitly asks to persist it.
+```bash
+curl -s "$A2/glossary?source=eng&target=swh" -H "api_key: ${ALPHA2_API_KEY}"
+curl -s -X POST "$A2/glossary" -H "api_key: ${ALPHA2_API_KEY}" -H "Content-Type: application/json" \
+  -d '{"source_language": "eng", "target_language": "swh", "terms": {"grace": "neema"}}'
+# Import two columns (term, translation), CSV or tab-separated, no header
+curl -s -X POST "$A2/glossary/import" -H "api_key: ${ALPHA2_API_KEY}" -H "Content-Type: application/json" \
+  -d '{"source_language": "eng", "target_language": "swh", "csv": "grace,neema\nlove,upendo"}'
+```
+
+## Bible area (`/api/v3/bible`)
+
+Accounts with Bible access only; others get 404 on every route. All Bible use is free: drafts carry no cost and no credit check. Main routes:
+
+| Endpoint | What it does |
+|---|---|
+| `GET/POST /bible/projects`, `GET/PATCH/DELETE /bible/projects/{id}` | Projects (`name`, `language`, `target_language`); one project shows all 66 books and drafting progress |
+| `POST /bible/source-texts` | Upload source books: JSON `{format: "sfm" or "vref", content, language, target_language, versification, project}` (the last two optional), or multipart `files` (SFM files, a zipped Paratext project, or one vref file) |
+| `GET /bible/source-texts/{id}` | A book's chapter grid |
+| `POST /bible/source-texts/{id}/drafts` | Draft chapters: `{"chapters": [1, 2]}`, optional `engine` |
+| `GET /bible/drafts/{job_id}` | A draft's lines (poll its `status` as for a translation) |
+| `GET /bible/source-texts/{id}/usfm`, `GET /bible/drafts/{job_id}/usfm` | The drafted book, or one draft, as USFM |
+
+SFM uploads need `versification`, Paratext's number (1 Original, 2 Septuagint, 3 Vulgate, 4 English, 5 Russian Protestant, 6 Russian Orthodox). See the OpenAPI spec for corpus material (`/bible/corpus/...`) and the Paratext routes.
+
+## Errors and limits
+
+Errors are `{"detail": "..."}`, written to be shown to a person.
+
+- **401**: no key, or a key that doesn't match an active user.
+- **400**: the pair or engine isn't supported, there's nothing to translate, or the job is over 1,000,000 words.
+- **402**: out of credit or over the monthly limit. The message names the page to add a card or raise the limit.
+- **403**: the user must accept changed terms on the website first, or the route is for the web pages only.
+- **404**: not yours, or (Bible routes) no Bible access.
+- **409**: the job is still running, or its text was purged.
+- **429**: throttled, with a `Retry-After` header. Per user: 60 submits and 600 reads a minute, and at most 5 translation jobs running at once.
+- **503**: the translation service is unavailable; try again shortly.
 
 ## Notes
 
-- 401 `{"detail": "No API Key provided"}` → the `api_key` header is missing; `{"detail": "Invalid API Key"}` → the key doesn't match a user.
-- The API is rate-limited (default 10,000 requests/day per IP). Keep polling intervals reasonable (e.g. every 3–5s), not a tight loop.
-- `translate` and `tts` return immediately with the new (target / TTS) collection — the actual work happens asynchronously. Always poll; don't assume the first response contains finished results.
-- If a model or speaker can't be auto-selected you'll get a 400 ("No translation model found…" / "No text to speech model found…") — list the models first and pass an explicit `model_id`.
-- The OpenAPI spec at `/api/openapi.json` is the authoritative reference for every endpoint, parameter, and response schema. Fetch it if a call behaves unexpectedly.
+- Submits return at once; the work happens in the background. Always poll or stream.
+- Small jobs finish in seconds; thousands of lines take minutes. Don't poll faster than every few seconds.
+- Save fetched JSON and audio to a scratch directory, not into a repo, unless the user asks to keep it.
