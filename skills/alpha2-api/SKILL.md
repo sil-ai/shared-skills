@@ -173,7 +173,7 @@ Accounts with Bible access only; others get 404 on every route. All Bible use is
 | Endpoint | What it does |
 |---|---|
 | `GET/POST /bible/projects`, `GET/PATCH/DELETE /bible/projects/{id}` | Projects (`name`, `language`, `target_language`); one project shows all 66 books and drafting progress |
-| `POST /bible/source-texts` | Upload source books: JSON `{format: "sfm" or "vref", content, language, target_language, versification, project}` (`versification` required for SFM; `project` optional, else your own project for the pair), or multipart `files` (SFM files, a zipped Paratext project, or one vref file; at most 100 files and 50 MB, else 413) |
+| `POST /bible/source-texts` | Upload source books: JSON `{format: "sfm" or "vref", content, language, target_language, versification, project}` (`versification` required for SFM; `project` optional, else your own project for the pair), or multipart `files` (SFM files, a zipped Paratext project, or one vref file; at most 100 files; over 50 MB a request or 20 MB a file is a 413) |
 | `GET /bible/source-texts/{id}` | A book's chapter grid |
 | `POST /bible/source-texts/{id}/drafts` | Draft chapters: `{"chapters": [1, 2]}` (chapters the book has). `engine` may only be `kilele`, or left out |
 | `GET /bible/source-texts/{id}/drafts` | Every draft of the book, newest first, with `progress` |
@@ -193,10 +193,10 @@ Errors are `{"detail": "..."}`, written to be shown to a person, except 422.
 - **402**: out of credit or over the monthly limit. The message names the page to add a card or raise the limit.
 - **403**: the user must accept changed terms on the website first, or the route is for the web pages only.
 - **404**: not yours, or (Bible routes) no Bible access.
-- **413**: a Bible upload over 100 files or 50 MB.
+- **413**: a Bible upload over 50 MB a request or 20 MB a file.
 - **409**: the job is still running, or its text was purged.
 - **422**: the request failed validation (e.g. both or neither of `text` and `lines`, a missing query parameter). `detail` is then a list of `{loc, msg, type}` objects.
-- **429**: throttled, with a `Retry-After` header. Per user, a minute: 60 submits (translations, Bible drafts and TTS runs), 60 writes (glossary, `POST /tts`, Bible changes) and 600 reads; Bible uploads are also held to 10 a minute. At most 5 translation jobs (Bible drafts included) and 10 TTS runs running at once.
+- **429**: throttled, with a `Retry-After` header. Per user, a minute: 60 submits (translations, Bible drafts and TTS runs), 60 writes (glossary, `POST /tts`, Bible changes) and 600 reads. Bible uploads (source texts and corpus texts) are also held to 10 a minute per client IP. At most 5 translation jobs (Bible drafts included) and 10 TTS runs running at once.
 - **503**: the translation service is unavailable; try again shortly.
 
 ## Notes
