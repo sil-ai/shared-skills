@@ -54,23 +54,23 @@ Paths are relative to `$A2`.
 
 | Endpoint | What it does |
 |---|---|
-| `GET  /languages` | Languages you can translate between: each has `iso`, `name`, `rtl`, `groups`, `from_groups`, `to_groups`; plus listed `pairs` |
-| `GET  /engines?source=<iso>&target=<iso>` | Engines for the pair, default first: `slug`, `name`, `rate_per_word`, `supports_glossary`, `default`, `remembered` |
+| `GET  /languages` | Languages you can translate between: each has `iso`, `name`, `rtl`, `groups`, `from_groups`, `to_groups`; plus listed `pairs`. S→T is supported if S and T share a group, a group in S's `from_groups` is in T's `to_groups`, or `[S, T]` is in `pairs` |
+| `GET  /engines?source=<iso>&target=<iso>` | Engines for the pair, default first: `slug`, `name`, `rate_per_word`, `supports_glossary`, `default`, `remembered`. An empty list means the pair isn't supported |
 | `POST /translations` | Submit a translation job (201) |
 | `GET  /translations/{id}` | The job with its `lines` and `progress` |
 | `GET  /translations/{id}/events` | Server-sent events as lines land |
-| `GET  /translations?limit=&offset=&kind=&q=` | Your jobs, newest first (`results`, `next_offset`) |
+| `GET  /translations?limit=&offset=&kind=&q=` | Your jobs, newest first: `results` (no `lines`), `next_offset`, `hidden_count`. `limit` 25 by default, at most 100; `kind=api` leaves out pastes and Bible drafts; `include_hidden=true` lists hidden jobs too |
 | `DELETE /translations/{id}` | Hide a job from the list; `POST /translations/{id}/restore` undoes it |
 | `POST /translations/{id}/purge` | Delete a finished job's text for good (billing record kept) |
-| `GET  /credit` | What's left this month (`mode`: `credit`, `cap` or `exempt`) |
+| `GET  /credit` | What's left this month for translation: `mode` (`credit`, `cap` or `exempt`), `limit`, `spent`, `remaining` (all null when exempt). TTS has its own monthly credit (see `/rates`); only TTS past it counts here |
 | `GET  /rates` | Price list: engine rates per word, voice rates per minute, volume discount, monthly credits |
-| `GET/POST /glossary`, `DELETE /glossary/{entry_id}`, `POST /glossary/import`, `GET /glossary/export` | Your saved glossary for a pair |
+| `GET/POST /glossary`, `DELETE /glossary/{entry_id}`, `POST /glossary/import`, `GET /glossary/export` | Your saved glossary for a pair (see below) |
 | `GET  /tts/languages` | Languages with an active voice |
-| `GET  /tts/voices?language=<iso>` | Voices (`model_id`, `name`, `rate_per_minute`, `speakers[]`) |
+| `GET  /tts/voices?language=<iso>` | `voices` (`model_id`, `name`, `rate_per_minute`, `speakers[]`) and `words_per_minute` (150), for estimating cost |
 | `POST /tts` | Start a TTS run (201) |
 | `GET  /tts/{run_id}?offset=&limit=` | The run with its `audios` (paged, up to 500) |
-| `GET  /tts/{run_id}/download` | Every finished line's WAV in one zip |
-| `GET  /tts` | Your runs, newest first |
+| `GET  /tts/{run_id}/download` | Every finished line's WAV in one zip; 404 until some audio is ready |
+| `GET  /tts?limit=&offset=` | Your runs, newest first (`results`, `next_offset`) |
 
 Not for API keys: documents (`/documents/...`), retrying failed lines (`/translations/{id}/retry`) and `/warm` answer 403 to a key; they belong to the web pages. To retry failed lines with a key, submit them as a new translation.
 
@@ -85,10 +85,11 @@ curl -s "$A2/engines?source=eng&target=swh" -H "api_key: ${ALPHA2_API_KEY}"
 2. Submit. Send exactly one of `text` (split on newlines; blank lines at the ends are dropped) or `lines` (a JSON array). Optional: `engine` (a slug), `glossary` (`{"source term": "target term"}`, for engines with `supports_glossary`), `use_saved_glossary` (default `true`).
 
 ```bash
-JOB_ID=$(curl -s -X POST "$A2/translations" \
+RESP=$(curl -s -X POST "$A2/translations" \
   -H "api_key: ${ALPHA2_API_KEY}" -H "Content-Type: application/json" \
-  -d '{"source_language": "eng", "target_language": "swh", "lines": ["Hello, world.", "How are you?"]}' \
-  | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
+  -d '{"source_language": "eng", "target_language": "swh", "lines": ["Hello, world.", "How are you?"]}')
+JOB_ID=$(echo "$RESP" | python3 -c "import sys,json; print(json.load(sys.stdin).get('id', ''))")
+[ -n "$JOB_ID" ] || echo "Refused: $RESP"
 ```
 
 3. Poll the job every 3-5 s until `final` is true (job `status` `done` or `failed`):
@@ -114,9 +115,9 @@ The job looks like this (abridged):
 }
 ```
 
-Job `status`: `queued`, `running`, `done`, `failed`. Line `status`: `pending`, `done`, `failed`. Money fields are estimates while the job runs and final once `final` is true. Identical lines are translated and billed once.
+Job `status`: `queued`, `running`, `done`, `failed`. Line `status`: `pending`, `done`, `failed`. A `done` job can still have failed lines (`output` null, `error` set); `failed` means nothing was delivered. Check `progress.failed` and each line's `status`, and resubmit failed lines as a new job. Money fields are estimates while the job runs and final once `final` is true. Identical lines are translated and billed once.
 
-**Streaming instead of polling**: `GET /translations/{id}/events` is `text/event-stream`. It sends `lines` events (the first is a snapshot of every line landed so far), `: ping` comments every 15 s, then one `job` event with the finished summary, and closes. Reconnect to resume: the snapshot covers what you missed.
+**Streaming instead of polling**: `GET /translations/{id}/events` is `text/event-stream`. It sends `lines` events, each a list of landed (done or failed) lines; the first is a snapshot of every line landed so far. After 15 s with no event it sends a `: ping` comment. When the job finishes it sends one more full `lines` snapshot, then a `job` event (the summary, without `lines`), and closes. Lines repeat across events, so key them by `line_no`. Reconnect to resume: the snapshot covers what you missed.
 
 ```bash
 curl -sN "$A2/translations/${JOB_ID}/events" -H "api_key: ${ALPHA2_API_KEY}"
@@ -133,10 +134,11 @@ curl -s "$A2/tts/voices?language=swh" -H "api_key: ${ALPHA2_API_KEY}"
 2. Start a run. Send either `text` + `language`, or `job_id` (a finished translation of yours: it speaks the output). Optional `model_id` and `speaker_id` (from `speakers[].id`).
 
 ```bash
-RUN_ID=$(curl -s -X POST "$A2/tts" \
+RESP=$(curl -s -X POST "$A2/tts" \
   -H "api_key: ${ALPHA2_API_KEY}" -H "Content-Type: application/json" \
-  -d '{"language": "swh", "text": "Habari, dunia.\nHabari yako?"}' \
-  | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
+  -d '{"language": "swh", "text": "Habari, dunia.\nHabari yako?"}')
+RUN_ID=$(echo "$RESP" | python3 -c "import sys,json; print(json.load(sys.stdin).get('id', ''))")
+[ -n "$RUN_ID" ] || echo "Refused: $RESP"
 ```
 
 3. Poll until `status` is `done` (or `failed`, meaning every line failed):
@@ -153,7 +155,7 @@ curl -s -o "speech-${RUN_ID}.zip" "$A2/tts/${RUN_ID}/download" -H "api_key: ${AL
 
 ## Saved glossary
 
-Terms saved for a pair apply to every job on that pair whose engine takes a glossary (unless the job sends `use_saved_glossary: false`).
+Terms saved for a pair apply to every job on that pair whose engine takes a glossary (unless the job sends `use_saved_glossary: false`). `GET` returns a list of `{id, source_term, target_term}` (the `id` is what `DELETE /glossary/{entry_id}` takes, answering 204); `POST` and `import` return `{added, updated}`, and a term already saved gets its new translation. At most 5,000 terms a pair and 255 characters a term, with no line breaks. `GET /glossary/export?source=&target=` gives the same two-column CSV.
 
 ```bash
 curl -s "$A2/glossary?source=eng&target=swh" -H "api_key: ${ALPHA2_API_KEY}"
@@ -171,25 +173,30 @@ Accounts with Bible access only; others get 404 on every route. All Bible use is
 | Endpoint | What it does |
 |---|---|
 | `GET/POST /bible/projects`, `GET/PATCH/DELETE /bible/projects/{id}` | Projects (`name`, `language`, `target_language`); one project shows all 66 books and drafting progress |
-| `POST /bible/source-texts` | Upload source books: JSON `{format: "sfm" or "vref", content, language, target_language, versification, project}` (the last two optional), or multipart `files` (SFM files, a zipped Paratext project, or one vref file) |
+| `POST /bible/source-texts` | Upload source books: JSON `{format: "sfm" or "vref", content, language, target_language, versification, project}` (`versification` required for SFM; `project` optional, else your own project for the pair), or multipart `files` (SFM files, a zipped Paratext project, or one vref file; at most 100 files and 50 MB, else 413) |
 | `GET /bible/source-texts/{id}` | A book's chapter grid |
-| `POST /bible/source-texts/{id}/drafts` | Draft chapters: `{"chapters": [1, 2]}`, optional `engine` |
-| `GET /bible/drafts/{job_id}` | A draft's lines (poll its `status` as for a translation) |
-| `GET /bible/source-texts/{id}/usfm`, `GET /bible/drafts/{job_id}/usfm` | The drafted book, or one draft, as USFM |
+| `POST /bible/source-texts/{id}/drafts` | Draft chapters: `{"chapters": [1, 2]}` (chapters the book has). `engine` may only be `kilele`, or left out |
+| `GET /bible/source-texts/{id}/drafts` | Every draft of the book, newest first, with `progress` |
+| `GET /bible/drafts/{job_id}` | A draft's lines. It has no `final` or `progress`: poll until `status` is `done` or `failed` |
+| `GET /bible/source-texts/{id}/usfm`, `GET /bible/drafts/{job_id}/usfm` | The drafted book, or one draft, as USFM; 409 until there's a finished draft |
+
+Drafting learns from the project's target-language texts. Until the project has some (uploaded under `/bible/corpus/...` and switched on in `/bible/projects/{id}/training-texts`), a draft is refused with 400 "You can't draft yet: …".
 
 SFM uploads need `versification`, Paratext's number (1 Original, 2 Septuagint, 3 Vulgate, 4 English, 5 Russian Protestant, 6 Russian Orthodox). See the OpenAPI spec for corpus material (`/bible/corpus/...`) and the Paratext routes.
 
 ## Errors and limits
 
-Errors are `{"detail": "..."}`, written to be shown to a person.
+Errors are `{"detail": "..."}`, written to be shown to a person, except 422.
 
 - **401**: no key, or a key that doesn't match an active user.
 - **400**: the pair or engine isn't supported, there's nothing to translate, or the job is over 1,000,000 words.
 - **402**: out of credit or over the monthly limit. The message names the page to add a card or raise the limit.
 - **403**: the user must accept changed terms on the website first, or the route is for the web pages only.
 - **404**: not yours, or (Bible routes) no Bible access.
+- **413**: a Bible upload over 100 files or 50 MB.
 - **409**: the job is still running, or its text was purged.
-- **429**: throttled, with a `Retry-After` header. Per user: 60 submits and 600 reads a minute, and at most 5 translation jobs running at once.
+- **422**: the request failed validation (e.g. both or neither of `text` and `lines`, a missing query parameter). `detail` is then a list of `{loc, msg, type}` objects.
+- **429**: throttled, with a `Retry-After` header. Per user, a minute: 60 submits (translations, Bible drafts and TTS runs), 60 writes (glossary, `POST /tts`, Bible changes) and 600 reads; Bible uploads are also held to 10 a minute. At most 5 translation jobs (Bible drafts included) and 10 TTS runs running at once.
 - **503**: the translation service is unavailable; try again shortly.
 
 ## Notes
