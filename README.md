@@ -11,7 +11,7 @@ AI coding skills and agents developed by and for [Claude Code](https://claude.ai
 | vref-to-usfm | `/vref-to-usfm` | Convert vref-aligned text to USFM/SFM files |
 | modal-dev | `/modal-dev` | Modal serverless development guidelines |
 | aqua-api | `/aqua-api` | Access Bible text/revisions via the SIL Aqua API |
-| pr-review | `/pr-review` | Agent-based PR review cycle: create PR, review, fix, re-review, drive CI to green |
+| pr-review | `/pr-review` | Agent-based PR review cycle: create PR, review, fix, re-review, get a second opinion from a non-Claude model, drive CI to green |
 | md-to-sil-docx | `/md-to-sil-docx` | Convert Markdown into a SIL-branded .docx (title block, headings, lists, tables) |
 | loki-logs | `/loki-logs` | Query the multilingualai Grafana Loki logs for any project/environment (errors, traces, recent activity) |
 | aero-api | `/aero-api` | Call the SIL AERO API for AI audio processing (ASR, forced alignment, voice conversion, noise removal, audio infilling, diarization) |
@@ -79,6 +79,14 @@ done
 ```
 
 To pick up changes, run `git -C ~/sil-shared-skills pull`.
+
+### Optional: second opinion in `pr-review`
+
+`/pr-review` asks GLM 5.3 Flash for a second opinion on each PR, at about $0.12 a review. Without this setup it skips that step:
+
+1. Install [opencode](https://opencode.ai) and `jq`. On a Mac, also install `coreutils` (`brew install coreutils`) for the `timeout` command.
+2. Create a key on [OpenRouter](https://openrouter.ai/settings/keys) and give it a monthly limit.
+3. Run `opencode auth login openrouter` and paste the key.
 
 ## Usage
 
