@@ -1,6 +1,6 @@
 ---
 name: pr-review
-description: Create a pull request and drive it through agent-based code review, fixes, re-review, GitHub Copilot review, and CI until green. Use when opening a PR for finished work, reviewing an existing PR on the current branch, or applying review feedback.
+description: Create a pull request and drive it through agent-based code review, fixes, re-review, a second opinion from a non-Claude model, and CI until green. Use when opening a PR for finished work, reviewing an existing PR on the current branch, or applying review feedback.
 ---
 
 # PR Review
@@ -108,66 +108,25 @@ Run a single verification agent to confirm:
 
 If new issues are found, report them to the user and offer to fix.
 
-### Step 7: Request Copilot Review
+### Step 7: Get a Second Opinion
 
-After our own review cycle is clean, request a GitHub Copilot code review.
+After our own review cycle is clean and pushed, have a model from a different family (GLM 5.3 Flash) review the PR. It catches problems the Claude agents share a blind spot for.
 
-**IMPORTANT:** Do NOT use `gh pr edit --add-reviewer` — it fails on repos with Projects Classic enabled (GraphQL error). Use the REST API instead:
-
-```bash
-gh api repos/{owner}/{repo}/pulls/{pr_number}/requested_reviewers --method POST -f 'reviewers[]=copilot-pull-request-reviewer[bot]'
-```
-
-Note: The Copilot reviewer username is `copilot-pull-request-reviewer[bot]`. Shorter names like `copilot` or `copilot[bot]` silently succeed but do NOT actually tag Copilot.
-
-Check that the request registered before polling. A pending request shows in `requested_reviewers`, where the REST API reports Copilot as login `Copilot` (unlike the `copilot-pull-request-reviewer[bot]` login used by the POST and `/reviews`; keep each where it is). Once Copilot has reviewed, it leaves that list, so also count an existing review:
+Run `second-opinion.sh`, in this skill's folder, from the PR's checkout with `run_in_background: true`. It takes about 5 minutes, so let the completion notification bring you back:
 
 ```bash
-requested=$(gh api repos/{owner}/{repo}/pulls/{pr_number}/requested_reviewers --jq '[.users[].login | ascii_downcase | select(. == "copilot")] | length')
-reviewed=$(gh api repos/{owner}/{repo}/pulls/{pr_number}/reviews --jq '[.[] | select(.user.login == "copilot-pull-request-reviewer[bot]")] | length')
-echo "requested=$requested reviewed=$reviewed"
+bash <this skill's folder>/second-opinion.sh origin/{base_branch}
 ```
 
-If both are `0`, the request was silently dropped (the POST still returns OK), e.g. because the requester's monthly Copilot premium-request allowance is used up or Copilot review isn't enabled for the repo. Don't poll. Note in the PR body that Copilot review wasn't available, tell the user, skip Step 8, and go on to Step 9.
+It reviews the committed changes in a throwaway clone, through opencode and OpenRouter, using only providers that keep no data. It can't edit the code, and it posts nothing to GitHub. A review costs about $0.12.
 
-Otherwise, poll for Copilot's review in a single bash loop (so the user only needs to approve one command):
+**Exit code 3** means no review could be made: opencode or the OpenRouter key is missing, the key's spending limit is reached, or it timed out. Note the reason it prints in the PR body, tell the user, skip Step 8, and go on to Step 9.
 
-```bash
-for i in $(seq 1 15); do
-  echo "Poll attempt $i at $(date +%H:%M:%S)"
-  count=$(gh api repos/{owner}/{repo}/pulls/{pr_number}/reviews --jq '[.[] | select(.user.login == "copilot-pull-request-reviewer[bot]")] | length')
-  echo "Reviews found: $count"
-  if [ "$count" -gt 0 ]; then
-    echo "Copilot review found!"
-    gh api repos/{owner}/{repo}/pulls/{pr_number}/reviews --jq '.[] | select(.user.login == "copilot-pull-request-reviewer[bot]") | {id, state, body}'
-    break
-  fi
-  if [ "$i" -eq 15 ]; then
-    echo "Timed out after 15 attempts"
-    break
-  fi
-  sleep 60
-done
-```
+### Step 8: Address the Second Opinion
 
-Use a timeout of 600000ms (10 minutes) on the bash call. If the loop times out after 15 attempts, tell the user Copilot review hasn't arrived yet and offer to continue waiting or skip.
-
-If the review's body says Copilot was "unable to complete this review" (its model policy or plan tier blocks it), the review is done with no findings. Note in the PR body that Copilot couldn't review, skip Step 8, and go on to Step 9.
-
-Once a review is found, fetch inline comments using the review ID:
-```bash
-gh api repos/{owner}/{repo}/pulls/{pr_number}/reviews/{review_id}/comments --jq '.[] | {path, line, body}'
-```
-
-**IMPORTANT:** Copilot attaches inline comments to the review object, NOT as top-level PR comments. Do NOT rely solely on `pulls/{pr_number}/comments` — it may return empty even when Copilot left inline feedback.
-
-### Step 8: Address Copilot Findings
-
-For each Copilot comment:
-1. Read the comment and the surrounding code context
-2. Determine if the suggestion is valid (sometimes Copilot flags things that are intentional)
-3. Present Copilot's findings to the user with your assessment of each — recommend accept/reject
-4. Apply the accepted fixes, commit, and push
+1. **Check every finding against the code** before showing it. This model states false alarms as confidently as real bugs, so trace the path it describes and mark the finding confirmed or false alarm, with the line that settles it. This is done when every finding has a verdict.
+2. Present the findings to the user with your verdicts, and recommend accept or reject for each.
+3. Apply the accepted fixes, run the tests, commit, and push.
 
 ### Step 9: Check CI/CD and Fix Failing Tests
 
@@ -231,8 +190,8 @@ Output a summary:
 **Fixed:** N items
 **Remaining:** M items (nits skipped by user choice)
 
-### Copilot Review
-**Comments:** X total
+### Second Opinion
+**Findings:** X total, Y confirmed, Z false alarms (or: not available, with the reason)
 **Accepted & fixed:** N
 **Declined:** M (with reasons)
 
