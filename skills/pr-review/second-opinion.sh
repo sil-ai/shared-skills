@@ -22,6 +22,7 @@ signed_in=$(cd "$work" && opencode auth list 2>/dev/null)
 repo=$(git rev-parse --show-toplevel) || unavailable "not in a git repository"
 head=$(git rev-parse HEAD)
 base=$(git merge-base "${1:-}" HEAD) || unavailable "no common commit with base '${1:-}'"
+git diff --quiet "$base" "$head" && unavailable "no committed changes since '$1'"
 
 # The model reads a clone: committed files only, never .env, and a symlink is a text file that can't lead out of it.
 # The repo's own opencode settings are removed for the reason above.

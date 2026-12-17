@@ -84,7 +84,7 @@ To pick up changes, run `git -C ~/sil-shared-skills pull`.
 
 `/pr-review` asks GLM 5.3 Flash for a second opinion on each PR, at about $0.12 a review. Without this setup it skips that step:
 
-1. Install [opencode](https://opencode.ai).
+1. Install [opencode](https://opencode.ai) and `jq`. On a Mac, also install `coreutils` (`brew install coreutils`) for the `timeout` command.
 2. Create a key on [OpenRouter](https://openrouter.ai/settings/keys) and give it a monthly limit.
 3. Run `opencode auth login openrouter` and paste the key.
 
