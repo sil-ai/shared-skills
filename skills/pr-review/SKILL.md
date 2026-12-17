@@ -115,18 +115,18 @@ After our own review cycle is clean and pushed, have a model from a different fa
 Run `second-opinion.sh`, in this skill's folder, from the PR's checkout with `run_in_background: true`. It takes about 5 minutes, so let the completion notification bring you back:
 
 ```bash
-bash <this skill's folder>/second-opinion.sh origin/{base_branch}
+git fetch -q origin && bash <this skill's folder>/second-opinion.sh origin/{base_branch}
 ```
 
-It reviews the committed changes in a throwaway clone, through opencode and OpenRouter, using only providers that keep no data. It can't edit the code, and it posts nothing to GitHub. A review costs about $0.12.
+It reviews the committed changes in a throwaway clone, through opencode and OpenRouter, using only providers that keep no data. The model can read and search files but has no shell, and nothing is posted to GitHub. A review costs about $0.12.
 
-**Exit code 3** means no review could be made: opencode or the OpenRouter key is missing, the key's spending limit is reached, or it timed out. Note the reason it prints in the PR body, tell the user, skip Step 8, and go on to Step 9.
+**Exit code 3** means no review could be made, for example because opencode or its OpenRouter key is missing, the key's spending limit is reached, or it timed out. The output says why. Note the reason in the PR body, tell the user, skip Step 8, and go on to Step 9.
 
 ### Step 8: Address the Second Opinion
 
 1. **Check every finding against the code** before showing it. This model states false alarms as confidently as real bugs, so trace the path it describes and mark the finding confirmed or false alarm, with the line that settles it. This is done when every finding has a verdict.
 2. Present the findings to the user with your verdicts, and recommend accept or reject for each.
-3. Apply the accepted fixes, run the tests, commit, and push.
+3. Apply the accepted fixes as in Step 5, and verify them as in Step 6.
 
 ### Step 9: Check CI/CD and Fix Failing Tests
 
